@@ -129,8 +129,9 @@ async def test_alert_turns_off_and_blinks_then_restores(hass, entry, freezer, ca
     hall_on = [c for c in calls["light_on"] if c.data["entity_id"] == LIGHT_ON]
     kitchen_on = [c for c in calls["light_on"] if c.data["entity_id"] == LIGHT_OFF]
     kitchen_off = [c for c in calls["light_off"] if c.data["entity_id"] == LIGHT_OFF]
-    assert len(hall_off) == 3 and len(hall_on) == 3
-    assert len(kitchen_on) == 3 and len(kitchen_off) == 3
+    # Three complete blinks, followed by an explicit final restoration.
+    assert len(hall_off) == 3 and len(hall_on) == 4
+    assert len(kitchen_on) == 3 and len(kitchen_off) == 4
     # last call per light leaves it in its original state
     assert (
         calls["light_on"][-1].data["entity_id"] == LIGHT_ON

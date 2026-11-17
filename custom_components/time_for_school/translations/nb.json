@@ -1,0 +1,43 @@
+{
+  "config": {
+    "error": {
+      "nothing_to_do": "Velg minst én enhet som skal slås av, eller ett lys som skal blinke."
+    },
+    "step": {
+      "user": {
+        "description": "Konfigurer varselet om at det er på tide å dra til skolen.",
+        "data": {
+          "name": "Navn",
+          "off_entities": "Enheter som skal slås av (TV, høyttalere, …)",
+          "blink_lights": "Lys som skal blinke",
+          "blink_count": "Antall blink",
+          "blink_interval": "Sekunder mellom av/på"
+        },
+        "data_description": {
+          "blink_count": "Antall hele blink per lys (1–50).",
+          "blink_interval": "Ventetid mellom hver av/på-kommando (0,2–10 sekunder). Øk denne for tregere lys. Et helt blink består av to steg."
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "nothing_to_do": "Velg minst én enhet som skal slås av, eller ett lys som skal blinke."
+    },
+    "step": {
+      "init": {
+        "data": {
+          "name": "Navn",
+          "off_entities": "Enheter som skal slås av (TV, høyttalere, …)",
+          "blink_lights": "Lys som skal blinke",
+          "blink_count": "Antall blink",
+          "blink_interval": "Sekunder mellom av/på"
+        },
+        "data_description": {
+          "blink_count": "Antall hele blink per lys (1–50).",
+          "blink_interval": "Ventetid mellom hver av/på-kommando (0,2–10 sekunder). Øk denne for tregere lys. Et helt blink består av to steg."
+        }
+      }
+    }
+  }
+}

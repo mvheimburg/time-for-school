@@ -9,7 +9,13 @@
         "data": {
           "name": "Name",
           "off_entities": "Entities to turn off (TVs, speakers, ...)",
-          "blink_lights": "Lights to blink"
+          "blink_lights": "Lights to blink",
+          "blink_count": "Number of blinks",
+          "blink_interval": "Seconds between on/off steps"
+        },
+        "data_description": {
+          "blink_count": "Number of complete blinks per light (1–50).",
+          "blink_interval": "Wait between each on/off step (0.2–10 seconds). Increase this for slower lights. A complete blink takes two steps."
         }
       }
     }
@@ -23,7 +29,13 @@
         "data": {
           "name": "Name",
           "off_entities": "Entities to turn off (TVs, speakers, ...)",
-          "blink_lights": "Lights to blink"
+          "blink_lights": "Lights to blink",
+          "blink_count": "Number of blinks",
+          "blink_interval": "Seconds between on/off steps"
+        },
+        "data_description": {
+          "blink_count": "Number of complete blinks per light (1–50).",
+          "blink_interval": "Wait between each on/off step (0.2–10 seconds). Increase this for slower lights. A complete blink takes two steps."
         }
       }
     }

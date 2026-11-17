@@ -16,7 +16,8 @@ SERVICE_SET_DAY = "set_day"
 SERVICE_TRIGGER_NOW = "trigger_now"
 SERVICE_STOP = "stop"
 
-# Runtime settings (service fields / restored attributes)
+# Settings exposed by services and entity attributes. Blink settings are also
+# saved in config entry options; older entries fall back to restored attributes.
 ATTR_ENABLED = "enabled"
 ATTR_SCHEDULE = "schedule"
 ATTR_BLINK_COUNT = "blink_count"
