@@ -16,6 +16,7 @@ from homeassistant.const import (
     ATTR_ENTITY_ID,
     SERVICE_TURN_OFF,
     SERVICE_TURN_ON,
+    STATE_OFF,
     STATE_ON,
     WEEKDAYS,
 )
@@ -179,6 +180,7 @@ class SchoolAlertEntity(RestoreEntity, Entity):
         last_state = await self.async_get_last_state()
         if last_state is not None:
             self._restore(dict(last_state.attributes))
+        self._apply_runtime_settings(self._entry.options)
         await self._reschedule()
         self._write()
 
@@ -417,38 +419,59 @@ class SchoolAlertEntity(RestoreEntity, Entity):
 
     async def _cancel_run(self) -> None:
         task = self._run_task
-        self._run_task = None
         if task is None or task.done() or task is asyncio.current_task():
             return
-        task.cancel()
+        # Concurrent stop/reload requests must await the same cleanup rather
+        # than cancel it a second time or lose track of the restoring run.
+        if not task.cancelling():
+            task.cancel()
         with suppress(asyncio.CancelledError):
             await task
 
     async def _run(self) -> None:
         try:
+            # Snapshot every valid light before any action, including turn-off
+            # targets which may also be selected for blinking.
+            self._light_restore = {
+                light: state.state == STATE_ON
+                for light in self._blink_lights
+                if (state := self.hass.states.get(light)) is not None
+                and state.state in (STATE_ON, STATE_OFF)
+            }
             self._set_state(STATE_ALERTING)
             self._fire_event(EVENT_TRIGGERED)
-            self._light_restore = {}
-
-            try:
-                await asyncio.gather(
-                    self._turn_off_entities(),
-                    *(self._blink_light(light) for light in self._blink_lights),
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception:  # noqa: BLE001
-                _LOGGER.exception("%s: error during alert", self.entity_id)
-
-            self._light_restore = {}
-            self._fire_event(EVENT_FINISHED)
-            self._run_task = None
-            self._run_started = None
-            await self._reschedule()
-            self._write()
+            # Finish the turn-off actions first so they cannot land after a
+            # blink command or the final restoration for an overlapping light.
+            await self._turn_off_entities()
+            results = await asyncio.gather(
+                *(
+                    self._blink_light(light, was_on)
+                    for light, was_on in self._light_restore.items()
+                ),
+                return_exceptions=True,
+            )
+            # A failed light must not leave its peers running beyond cleanup.
+            for result in results:
+                if isinstance(result, Exception):
+                    _LOGGER.error("%s: error blinking light: %s", self.entity_id, result)
         finally:
-            if self._run_task is asyncio.current_task():
-                self._run_task = None
+            # Also runs for stop, disable, entry reload and a fresh trigger.
+            restore_task = self.hass.async_create_task(
+                self._restore_lights(), name=f"{DOMAIN} restore {self.entity_id}"
+            )
+            try:
+                # A stop may arrive during normal completion's restoration.
+                await asyncio.shield(restore_task)
+            except asyncio.CancelledError:
+                await restore_task
+                raise
+            finally:
+                self._run_started = None
+                if self._run_task is asyncio.current_task():
+                    self._run_task = None
+        self._fire_event(EVENT_FINISHED)
+        await self._reschedule()
+        self._write()
 
     async def _turn_off_entities(self) -> None:
         entities = self._off_entities
@@ -462,19 +485,16 @@ class SchoolAlertEntity(RestoreEntity, Entity):
         except Exception as exc:  # noqa: BLE001
             _LOGGER.error("%s: error turning off %s: %s", self.entity_id, entities, exc)
 
-    async def _light_call(self, light: str, turn_on: bool, blocking: bool = False) -> None:
+    async def _light_call(self, light: str, turn_on: bool) -> None:
         await self.hass.services.async_call(
             LIGHT_DOMAIN,
             SERVICE_TURN_ON if turn_on else SERVICE_TURN_OFF,
             {ATTR_ENTITY_ID: light},
-            blocking=blocking,
+            blocking=True,
         )
 
-    async def _blink_light(self, light: str) -> None:
+    async def _blink_light(self, light: str, was_on: bool) -> None:
         """Toggle a light blink_count times and leave it as it was."""
-        state = self.hass.states.get(light)
-        was_on = state is not None and state.state == STATE_ON
-        self._light_restore[light] = was_on
         count = self._config.blink_count
         interval = self._config.blink_interval
         _LOGGER.info("%s: blinking %s %s times (was_on=%s)", self.entity_id, light, count, was_on)
@@ -487,11 +507,11 @@ class SchoolAlertEntity(RestoreEntity, Entity):
                 await asyncio.sleep(interval)
 
     async def _restore_lights(self) -> None:
-        """Put lights back to their pre-alert state after a cancelled run."""
+        """Put lights back to their pre-alert state on every exit path."""
         restore, self._light_restore = self._light_restore, {}
         for light, was_on in restore.items():
             try:
-                await self._light_call(light, turn_on=was_on, blocking=True)
+                await self._light_call(light, turn_on=was_on)
             except Exception as exc:  # noqa: BLE001
                 _LOGGER.error("%s: error restoring %s: %s", self.entity_id, light, exc)
 
@@ -503,7 +523,10 @@ class SchoolAlertEntity(RestoreEntity, Entity):
         target_options = {
             key: list(data[key]) for key in (CONF_OFF_ENTITIES, CONF_BLINK_LIGHTS) if key in data
         }
-        if target_options:
+        target_options.update(
+            {key: data[key] for key in (ATTR_BLINK_COUNT, ATTR_BLINK_INTERVAL) if key in data}
+        )
+        if any(self._entry.options.get(key) != value for key, value in target_options.items()):
             # Updating entry options reloads the entity: restore lights first, and
             # leave scheduling to the new entity, which restores these settings.
             if self._state == STATE_ALERTING:
@@ -534,7 +557,6 @@ class SchoolAlertEntity(RestoreEntity, Entity):
         self._cancel_timer()
         await self._cancel_run()
         if was_alerting:
-            await self._restore_lights()
             self._fire_event(EVENT_STOPPED, reason="disabled")
         self._run_started = None
         await self._reschedule()
@@ -547,7 +569,6 @@ class SchoolAlertEntity(RestoreEntity, Entity):
         was_alerting = self._state == STATE_ALERTING
         await self._cancel_run()
         if was_alerting:
-            await self._restore_lights()
             self._fire_event(EVENT_STOPPED, reason="user")
         self._run_started = None
         await self._reschedule()
